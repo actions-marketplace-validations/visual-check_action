@@ -1,6 +1,6 @@
 # visual-check Action
 
-Runs your project's [visual-check](https://github.com/visual-check/visual-check) CLI in GitHub Actions. When snapshots differ from their baselines, or the run stops on an error, it uploads the report as an artifact and links it from the step summary and the job log's last lines.
+Runs your project's [visual-check](https://github.com/visual-check/visual-check) CLI in GitHub Actions. When snapshots differ from their baselines, the run stops on an error, or a snapshot is flaky, it uploads the report as an artifact and links it from the step summary and the job log's last lines.
 
 ```yaml
 jobs:
@@ -19,6 +19,8 @@ jobs:
 
 The Action doesn't build or serve Storybook: serve each static build on the port in its config's `url`, then run the Action. The docs use Linux runners.
 
+Use a server that takes many connections at once, as `http-server` does. `python3 -m http.server` doesn't: its listen backlog is 5, so under parallel workers it drops connections and stories break at random with `Failed to fetch dynamically imported module`. Avoid `serve` with its default `cleanUrls`, which redirects `iframe.html` and drops the story's query.
+
 ## Which CLI it runs
 
 The project's own `@visual-check/cli`, resolved from `working-directory`, so your lockfile picks the version. The Action never installs one, and never runs `update`.
@@ -35,6 +37,7 @@ The project's own `@visual-check/cli`, resolved from `working-directory`, so you
 | `consistency`       | `false`                  | Runs only the consistency check (`--consistency`)                                                                                                                            |
 | `working-directory` | `.`                      | Where the CLI runs and the config search starts                                                                                                                              |
 | `args`              |                          | Extra CLI arguments, such as `--workers 2`. Split as a shell would, without expanding anything                                                                               |
+| `artifact-suffix`   |                          | Added to the artifact's name as `-<suffix>`, so calls in one workflow run don't overwrite each other's reports                                                               |
 | `retention-days`    | The repository's setting | How long to keep the report's artifact                                                                                                                                       |
 
 With no selection input, a CI run covers every story.
@@ -51,10 +54,12 @@ With no selection input, a CI run covers every story.
 
 On exit 1 or 2, the Action:
 
-1. uploads `.visual-check/report/` (`report.json` and the images) as one artifact, named `visual-check-report[-<storybook>][-<k>-of-<n>]`, or `visual-check-consistency[-<storybook>]` for the consistency check;
+1. uploads `.visual-check/report/` (`report.json` and the images) as one artifact, named `visual-check-report[-<storybook>][-<k>-of-<n>][-<artifact-suffix>]`, or `visual-check-consistency[-<storybook>][-<artifact-suffix>]` for the consistency check;
 2. appends the artifact's link to the step summary the CLI wrote;
 3. ends the job log, where a failed check's Details opens, with the run summary's link and the artifact's;
 4. exits with the CLI's code.
+
+A run that passes uploads its report too when a snapshot in it is flaky, so you can see what differed on the first capture: it links the artifact the same way and exits 0.
 
 It needs no permissions beyond `contents: read`, so it works on pull requests from forks. It writes no annotations and caches nothing.
 
@@ -88,6 +93,7 @@ A plan job turns `shards` into the matrix. The consistency check runs in a job o
 | `runs-on`           | `ubuntu-24.04`       | The runner every job runs on                                                                                                              |
 | `working-directory` | `.`                  | Where `setup` and the CLI run, and where the config search starts                                                                         |
 | `storybook`         | Every Storybook      | Runs one named Storybook (`--storybook`)                                                                                                  |
+| `artifact-suffix`   |                      | Added to every report artifact's name, as for the Action, when the run calls this workflow more than once                                 |
 | `repository`        | The run's repository | The repository every job checks out, as `owner/name`. Another repository is checked out at its default branch                             |
 | `ref`               |                      | The branch, tag or commit of `repository` every job checks out. Empty checks out the run's commit, or another repository's default branch |
 | `artifact`          |                      | An artifact of this run that every job downloads into `$RUNNER_TEMP/<name>` before `setup`, such as files an earlier job built            |
